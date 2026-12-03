@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="es" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FaceSearch AI — Búsqueda Inversa En Línea</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @keyframes scanline {
+      0% { top: 0%; opacity: 0; }
+      10% { opacity: 1; }
+      90% { opacity: 1; }
+      100% { top: 100%; opacity: 0; }
+    }
+    .animate-scan {
+      animation: scanline 1.8s linear infinite;
+    }
+  </style>
+</head>
+<body class="bg-zinc-950 text-zinc-100 min-h-screen flex flex-col items-center py-12 px-4 font-sans selection:bg-indigo-500 selection:text-white">
+
+  <header class="text-center max-w-2xl mb-10">
+    <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-indigo-400 text-xs font-semibold uppercase tracking-wider mb-4">
+      <span class="w-2 h-2 rounded-full bg-indigo-500 animate-pulse"></span>
+      Motor Biométrico Vectorial Online
+    </div>
+    <h1 class="text-4xl font-extrabold tracking-tight mb-3 bg-gradient-to-r from-white via-zinc-200 to-zinc-500 bg-clip-text text-transparent">
+      Búsqueda Inversa Facial
+    </h1>
+    <p class="text-zinc-400 text-sm">
+      Sube una fotografía para extraer sus vectores biométricos y consultar coincidencias en tu índice en línea.
+    </p>
+  </header>
+
+  <main class="w-full max-w-xl bg-zinc-900/60 border border-zinc-800/80 rounded-2xl p-6 shadow-2xl backdrop-blur-sm">
+    <div id="drop-zone" class="relative border-2 border-dashed border-zinc-700 hover:border-indigo-500 transition-colors rounded-xl p-8 text-center cursor-pointer bg-zinc-950/50 group">
+      <input type="file" id="file-input" accept="image/*" class="hidden" />
+
+      <div id="upload-prompt" class="flex flex-col items-center">
+        <div class="w-14 h-14 rounded-full bg-zinc-900 border border-zinc-800 flex items-center justify-center mb-4 group-hover:scale-105 transition-transform">
+          <svg class="w-6 h-6 text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path>
+          </svg>
+        </div>
+        <p class="text-sm font-medium text-zinc-200">Arrastra una imagen aquí o <span class="text-indigo-400 underline">haz clic para explorar</span></p>
+        <p class="text-xs text-zinc-500 mt-1">Soporta JPG, PNG, WEBP</p>
+      </div>
+
+      <div id="preview-container" class="hidden relative mx-auto w-48 h-48 rounded-lg overflow-hidden border border-zinc-700 shadow-lg">
+        <img id="image-preview" src="" alt="Vista previa" class="w-full h-full object-cover" />
+        <div id="scan-line" class="hidden absolute left-0 right-0 h-1 bg-indigo-400 shadow-[0_0_15px_#818cf8] animate-scan"></div>
+      </div>
+    </div>
+
+    <div class="mt-5 flex items-center justify-between text-xs text-zinc-400 bg-zinc-950/60 px-4 py-3 rounded-xl border border-zinc-800/60">
+      <div class="flex items-center gap-2">
+        <input type="checkbox" id="unfiltered-mode" checked class="accent-indigo-500 w-4 h-4 rounded cursor-pointer" />
+        <label for="unfiltered-mode" class="cursor-pointer select-none text-zinc-300 font-medium">
+          Modo sin filtro de contenido (+18 / Foros)
+        </label>
+      </div>
+      <span id="server-status" class="flex items-center gap-1.5 text-zinc-400">
+        <span class="w-2 h-2 rounded-full bg-zinc-500"></span> Esperando
+      </span>
+    </div>
+
+    <button id="search-btn" disabled class="mt-5 w-full bg-indigo-600 hover:bg-indigo-500 disabled:bg-zinc-800 disabled:text-zinc-500 disabled:cursor-not-allowed text-white font-semibold py-3 px-4 rounded-xl transition-all shadow-lg shadow-indigo-500/10 flex items-center justify-center gap-2">
+      <span id="btn-text">Selecciona una imagen para analizar</span>
+    </button>
+  </main>
+
+  <section id="results-section" class="hidden w-full max-w-xl mt-8">
+    <div class="flex items-center justify-between mb-4">
+      <h2 class="text-lg font-bold text-zinc-200">Coincidencias detectadas</h2>
+      <span id="results-count" class="text-xs bg-zinc-800 text-zinc-300 px-2.5 py-1 rounded-md font-mono">0 resultados</span>
+    </div>
+    <div id="results-list" class="space-y-3"></div>
+  </section>
+
+  <script>
+    const API_URL = "/buscar/";
+
+    const dropZone = document.getElementById("drop-zone");
+    const fileInput = document.getElementById("file-input");
+    const uploadPrompt = document.getElementById("upload-prompt");
+    const previewContainer = document.getElementById("preview-container");
+    const imagePreview = document.getElementById("image-preview");
+    const scanLine = document.getElementById("scan-line");
+    const searchBtn = document.getElementById("search-btn");
+    const btnText = document.getElementById("btn-text");
+    const resultsSection = document.getElementById("results-section");
+    const resultsList = document.getElementById("results-list");
+    const resultsCount = document.getElementById("results-count");
+    const serverStatus = document.getElementById("server-status");
+
+    let selectedFile = null;
+
+    dropZone.addEventListener("click", () => fileInput.click());
+    dropZone.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      dropZone.classList.add("border-indigo-500", "bg-indigo-500/5");
+    });
+    dropZone.addEventListener("dragleave", () => {
+      dropZone.classList.remove("border-indigo-500", "bg-indigo-500/5");
+    });
+    dropZone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dropZone.classList.remove("border-indigo-500", "bg-indigo-500/5");
+      if (e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]);
+    });
+    fileInput.addEventListener("change", (e) => {
+      if (e.target.files.length) handleFile(e.target.files[0]);
+    });
+
+    function handleFile(file) {
+      if (!file.type.startsWith("image/")) {
+        alert("Por favor sube un archivo de imagen válido.");
+        return;
+      }
+      selectedFile = file;
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        imagePreview.src = e.target.result;
+        uploadPrompt.classList.add("hidden");
+        previewContainer.classList.remove("hidden");
+        searchBtn.disabled = false;
+        btnText.textContent = "Extraer vectores y buscar";
+      };
+      reader.readAsDataURL(file);
+    }
+
+    searchBtn.addEventListener("click", async () => {
+      if (!selectedFile) return;
+
+      searchBtn.disabled = true;
+      btnText.textContent = "Analizando biometría...";
+      scanLine.classList.remove("hidden");
+      resultsSection.classList.add("hidden");
+
+      const formData = new FormData();
+      formData.append("file", selectedFile);
+
+      try {
+        const response = await fetch(API_URL, {
+          method: "POST",
+          body: formData
+        });
+
+        if (!response.ok) throw new Error("Error de respuesta del servidor");
+
+        const data = await response.json();
+        serverStatus.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-400"></span> En línea`;
+        serverStatus.className = "flex items-center gap-1.5 text-emerald-400";
+        renderResults(data.coincidencias || []);
+      } catch (err) {
+        serverStatus.innerHTML = `<span class="w-2 h-2 rounded-full bg-rose-400"></span> Sin conexión`;
+        serverStatus.className = "flex items-center gap-1.5 text-rose-400";
+        renderResults([]);
+      }
+    });
+
+    function renderResults(items) {
+      scanLine.classList.add("hidden");
+      searchBtn.disabled = false;
+      btnText.textContent = "Volver a escanear";
+      resultsSection.classList.remove("hidden");
+      resultsCount.textContent = `${items.length} resultado${items.length !== 1 ? "s" : ""}`;
+      resultsList.innerHTML = "";
+
+      if (items.length === 0) {
+        resultsList.innerHTML = `
+          <div class="bg-zinc-900/50 border border-zinc-800 rounded-xl p-6 text-center text-sm text-zinc-400">
+            No se encontraron coincidencias en la base de datos actual.
+          </div>`;
+        return;
+      }
+
+      items.forEach((item) => {
+        const badgeColor = item.similitud >= 85
+          ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20"
+          : "bg-amber-500/10 text-amber-400 border-amber-500/20";
+
+        const card = document.createElement("div");
+        card.className = "bg-zinc-900 border border-zinc-800 hover:border-zinc-700 transition-colors p-4 rounded-xl flex items-center justify-between gap-4";
+        card.innerHTML = `
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-2 mb-1">
+              <span class="text-[11px] uppercase tracking-wider font-semibold text-zinc-500">${item.tag || "Indexado"}</span>
+            </div>
+            <a href="${item.url}" target="_blank" rel="noopener noreferrer" class="text-sm font-medium text-indigo-400 hover:text-indigo-300 hover:underline truncate block">
+              ${item.url}
+            </a>
+          </div>
+          <div class="shrink-0">
+            <span class="px-3 py-1.5 rounded-lg text-xs font-bold border ${badgeColor}">
+              ${item.similitud}% Match
+            </span>
+          </div>
+        `;
+        resultsList.appendChild(card);
+      });
+    }
+  </script>
+</body>
+</html>
